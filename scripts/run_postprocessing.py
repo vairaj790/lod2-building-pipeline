@@ -13,7 +13,7 @@ from lod2_building_pipeline.postprocessing.reassign_geoinfo import run_postproce
 
 
 def main():
-    cfg = load_config()
+    cfg = load_config(resolve_input_files=False)
 
     heat_output_dir = Path(cfg.HEAT_OUTPUT_DIR)
     metadata_path = Path(cfg.HEAT_INPUT_DIR) / "geo_metadata.json"

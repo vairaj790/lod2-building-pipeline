@@ -6,21 +6,27 @@ channels:
 dependencies:
   - python=3.12
   - pip
-  - numpy
+  - git
+  # SAM3 requires NumPy 1.x and still imports pkg_resources at runtime.
+  - numpy>=1.26,<2
+  - setuptools=80.9.0
   - scipy
   - pandas
   - pillow
   - matplotlib
   - geopandas
   - shapely
-  - rasterio
+  # Newer releases declare NumPy 2.x, which conflicts with SAM3.
+  - rasterio<1.5
+  - imagecodecs<2026
   - affine
   - pyproj
   - scikit-image
   - scikit-learn
-  - opencv
   - tqdm
   - requests
   - laspy
   - pip:
       - lazrs
+      # Provides `hf auth login` before scripts/setup_sam3.py is run.
+      - huggingface-hub==1.30.0

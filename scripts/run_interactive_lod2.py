@@ -13,7 +13,7 @@ from lod2_building_pipeline.lod2 import interactive_lod2_reconstruction as lod2
 
 
 def main():
-    cfg = load_config()
+    cfg = load_config(resolve_input_files=False)
 
     geojson_dir = Path(cfg.POSTPROCESS_OUTPUT_DIR) / "geojson_files"
     laz_dir = Path(cfg.LIDAR_INPUT_DIR)

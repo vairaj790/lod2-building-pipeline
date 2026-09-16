@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Then edit the paths for your own machine/HPC.
+Tracked defaults for the pipeline.
+
+For machine-specific settings, copy this file to ``config_local.py`` and edit
+that ignored file. The config loader uses the local file when it exists.
 """
 
 from pathlib import Path
@@ -13,11 +16,17 @@ INPUT_DIR = PROJECT_ROOT / "input"
 
 
 def find_single_input_file(patterns, label):
-    matches = []
-    for pattern in patterns:
-        matches.extend(INPUT_DIR.glob(pattern))
-
-    matches = sorted([p for p in matches if p.is_file()])
+    # Windows glob matching is case-insensitive, so e.g. ``*.tif`` and
+    # ``*.TIF`` can both return the same file. Resolve and de-duplicate the
+    # paths before enforcing the "exactly one input" rule.
+    matches = sorted(
+        {
+            path.resolve()
+            for pattern in patterns
+            for path in INPUT_DIR.glob(pattern)
+            if path.is_file()
+        }
+    )
 
     if len(matches) == 0:
         raise FileNotFoundError(
@@ -40,10 +49,21 @@ def find_single_input_file(patterns, label):
 # ---------------------------------------------------------------------
 
 # Full satellite GeoTIFF input
-SATELLITE_TIF = find_single_input_file(["*.tif", "*.tiff", "*.TIF", "*.TIFF"], "satellite GeoTIFF")
+SATELLITE_TIF = (
+    find_single_input_file(
+        ["*.tif", "*.tiff", "*.TIF", "*.TIFF"], "satellite GeoTIFF"
+    )
+    if globals().get("_RESOLVE_INPUT_FILES", True)
+    else None
+)
 
 # Folder where preprocessing outputs will be written
 PREPROCESS_OUTPUT = PROJECT_ROOT / "work" / "heat_input"
+
+# Local SAM3 checkpoint installed by scripts/setup_sam3.py
+SAM3_CHECKPOINT_PATH = (
+    PROJECT_ROOT / "third_party" / "sam3" / "checkpoints" / "sam3.pt"
+)
 
 
 # ---------------------------------------------------------------------
@@ -58,13 +78,18 @@ CHECKPOINTS_DIR = PROJECT_ROOT / "third_party" / "heat" / "checkpoints"
 
 # Main HEAT checkpoint relative to CHECKPOINTS_DIR
 CHECKPOINT_RELATIVE_PATH = Path("heat_checkpoint_finetuned_512/checkpoint_best.pth")
+CHECKPOINT_SHA256 = "f3fe3dade3d490ecd1d2e0ed878f78a17b87edd8383b12934c917b181d992b05"
 
 # Container backend used by scripts/run_heat.py
 # Supported values planned:
 #   "singularity" = HPC / Singularity runtime
 #   "docker"      = local Docker runtime
 CONTAINER_BACKEND = "singularity"
-DOCKER_IMAGE = "vaibhavrajan79/heat_deformable-detr-image:with_tensorboard"
+DOCKER_IMAGE = (
+    "vaibhavrajan79/heat_deformable-detr-image"
+    "@sha256:f2c5452c4d319643f0fd0e8b47251d4f985a0a53d2c802d059366b09b1b278f6"
+)
+# Published tag: train_and_test (full corner evidence export, schema 2).
 
 
 # ---------------------------------------------------------------------
@@ -104,7 +129,11 @@ POSTPROCESS_OUTPUT_DIR = PROJECT_ROOT / "work" / "georeferenced_output"
 # LiDAR preprocessing / cropping
 # ---------------------------------------------------------------------
 
-MAIN_LIDAR_PATH = find_single_input_file(["*.laz", "*.LAZ"], "main LiDAR LAZ")
+MAIN_LIDAR_PATH = (
+    find_single_input_file(["*.laz", "*.LAZ"], "main LiDAR LAZ")
+    if globals().get("_RESOLVE_INPUT_FILES", True)
+    else None
+)
 LIDAR_INPUT_DIR = PROJECT_ROOT / "work" / "Lidar_input"
 
 LIDAR_EXTRA_BUFFER_M = 0.0

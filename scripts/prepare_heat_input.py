@@ -28,16 +28,23 @@ def link_or_copy(src: Path, dst: Path):
         remove_existing(dst)
 
     if USE_SYMLINKS:
-        os.symlink(src, dst)
+        try:
+            os.symlink(src, dst, target_is_directory=src.is_dir())
+            return
+        except OSError as exc:
+            print(
+                f"Could not create symlink ({exc}). Copying instead; on Windows, "
+                "enabling Developer Mode avoids this copy."
+            )
+
+    if src.is_dir():
+        shutil.copytree(src, dst)
     else:
-        if src.is_dir():
-            shutil.copytree(src, dst)
-        else:
-            shutil.copy2(src, dst)
+        shutil.copy2(src, dst)
 
 
 def main():
-    cfg = load_config()
+    cfg = load_config(resolve_input_files=False)
 
     heat_input_dir = Path(cfg.HEAT_INPUT_DIR)
     image_size = int(cfg.IMAGE_SIZE)

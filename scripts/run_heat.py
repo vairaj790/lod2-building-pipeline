@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 
+import hashlib
+import os
 import shlex
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -13,24 +15,35 @@ sys.path.insert(0, str(SRC_DIR))
 from lod2_building_pipeline.config_loader import load_config
 
 
-CONTAINER_HEAT_DIR = Path("/opt/heat")
+CONTAINER_HEAT_DIR = PurePosixPath("/opt/heat")
 
 
 def q(value) -> str:
     return shlex.quote(str(value))
 
 
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def build_inner_heat_command(cfg) -> str:
-    checkpoint_path = Path("./checkpoints") / Path(cfg.CHECKPOINT_RELATIVE_PATH)
+    checkpoint_relative_path = PurePosixPath(
+        str(cfg.CHECKPOINT_RELATIVE_PATH).replace("\\", "/")
+    )
+    checkpoint_path = PurePosixPath("./checkpoints") / checkpoint_relative_path
 
     result_name = str(getattr(cfg, "HEAT_RESULT_NAME", "")).strip()
 
     if result_name:
-        viz_base = Path("./results") / f"viz_{result_name}"
-        save_base = Path("./results") / f"npy_{result_name}"
+        viz_base = PurePosixPath("./results") / f"viz_{result_name}"
+        save_base = PurePosixPath("./results") / f"npy_{result_name}"
     else:
-        viz_base = Path("./results") / "viz"
-        save_base = Path("./results") / "npy"
+        viz_base = PurePosixPath("./results") / "viz"
+        save_base = PurePosixPath("./results") / "npy"
 
     cmd = f"""
 set -euo pipefail
@@ -89,13 +102,18 @@ def build_singularity_command(cfg, heat_code_dir, heat_input_dir, heat_output_di
 def build_docker_command(cfg, heat_code_dir, heat_input_dir, heat_output_dir, checkpoints_dir):
     docker_image = str(cfg.DOCKER_IMAGE)
 
-    return [
+    cmd = [
         "docker",
         "run",
         "--rm",
         "--gpus",
         "all",
         "--shm-size=1g",
+    ]
+    if os.name != "nt" and hasattr(os, "getuid"):
+        cmd.extend(["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"])
+
+    cmd.extend([
         "-v", f"{heat_code_dir}:{CONTAINER_HEAT_DIR}",
         "-v", f"{heat_input_dir}:{CONTAINER_HEAT_DIR / 'data/outdoor/cities_dataset'}",
         "-v", f"{heat_output_dir}:{CONTAINER_HEAT_DIR / 'results'}",
@@ -104,11 +122,12 @@ def build_docker_command(cfg, heat_code_dir, heat_input_dir, heat_output_dir, ch
         "bash",
         "-lc",
         build_inner_heat_command(cfg),
-    ]
+    ])
+    return cmd
 
 
 def main():
-    cfg = load_config()
+    cfg = load_config(resolve_input_files=False)
 
     backend = getattr(cfg, "CONTAINER_BACKEND", "singularity").lower()
 
@@ -116,6 +135,7 @@ def main():
     heat_input_dir = Path(cfg.HEAT_INPUT_DIR)
     heat_output_dir = Path(cfg.HEAT_OUTPUT_DIR)
     checkpoints_dir = Path(cfg.CHECKPOINTS_DIR)
+    checkpoint_path = checkpoints_dir / Path(cfg.CHECKPOINT_RELATIVE_PATH)
 
     if not heat_code_dir.exists():
         raise FileNotFoundError(f"Missing HEAT code folder: {heat_code_dir}")
@@ -125,6 +145,20 @@ def main():
 
     if not checkpoints_dir.exists():
         raise FileNotFoundError(f"Missing checkpoints folder: {checkpoints_dir}")
+    if not checkpoint_path.is_file():
+        raise FileNotFoundError(f"Missing HEAT checkpoint: {checkpoint_path}")
+
+    expected_checkpoint_hash = str(
+        getattr(cfg, "CHECKPOINT_SHA256", "")
+    ).strip().lower()
+    if expected_checkpoint_hash:
+        actual_checkpoint_hash = sha256(checkpoint_path)
+        if actual_checkpoint_hash != expected_checkpoint_hash:
+            raise RuntimeError(
+                f"HEAT checkpoint SHA-256 mismatch for {checkpoint_path}.\n"
+                f"Expected: {expected_checkpoint_hash}\n"
+                f"Actual:   {actual_checkpoint_hash}"
+            )
 
     heat_output_dir.mkdir(parents=True, exist_ok=True)
 

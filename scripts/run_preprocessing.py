@@ -18,11 +18,13 @@ from lod2_building_pipeline.preprocessing.crop_lidar_by_geo_metadata import (
 def run_image_preprocessing(cfg):
     heat_data_creator.SATELLITE_TIF = str(cfg.SATELLITE_TIF)
     heat_data_creator.OUTPUT_BASE = str(cfg.PREPROCESS_OUTPUT)
+    heat_data_creator.SAM3_CHECKPOINT_PATH = str(cfg.SAM3_CHECKPOINT_PATH)
 
     print("=" * 80)
     print("Running image preprocessing stage")
     print("=" * 80)
     print("Satellite input   :", heat_data_creator.SATELLITE_TIF)
+    print("SAM3 checkpoint   :", heat_data_creator.SAM3_CHECKPOINT_PATH)
     print("Preprocess output :", heat_data_creator.OUTPUT_BASE)
     print("=" * 80)
 

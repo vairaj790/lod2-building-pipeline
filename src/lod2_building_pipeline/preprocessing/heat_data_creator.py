@@ -55,6 +55,7 @@ import os
 import json
 import time
 import math
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -293,24 +294,42 @@ def _scores_to_list(scores) -> Optional[List[float]]:
 
 
 def build_sam3_processor(device: str) -> Sam3Processor:
-    if SAM3_CHECKPOINT_PATH and os.path.exists(SAM3_CHECKPOINT_PATH):
-        try:
-            model = build_sam3_image_model(checkpoint_path=SAM3_CHECKPOINT_PATH)
-        except TypeError:
-            model = build_sam3_image_model()
+    if SAM3_CHECKPOINT_PATH:
+        checkpoint_path = Path(SAM3_CHECKPOINT_PATH)
+        if not checkpoint_path.is_file():
+            raise FileNotFoundError(
+                f"SAM3 checkpoint not found: {checkpoint_path}\n"
+                "Run: python scripts/setup_sam3.py"
+            )
+        model = build_sam3_image_model(
+            checkpoint_path=str(checkpoint_path),
+            load_from_HF=False,
+            device=device,
+        )
     else:
-        model = build_sam3_image_model()
+        model = build_sam3_image_model(device=device)
 
-    model.to(device)
-    model.eval()
-    return Sam3Processor(model)
+    return Sam3Processor(
+        model,
+        device=device,
+        confidence_threshold=SCORE_THRESH,
+    )
 
 
 def sam3_predict_union_mask(processor: Sam3Processor, rgb_u8_hwc: np.ndarray) -> np.ndarray:
     img = Image.fromarray(rgb_u8_hwc, mode="RGB")
     height, width = rgb_u8_hwc.shape[:2]
 
-    with torch.no_grad():
+    processor_device = torch.device(processor.device).type
+    if processor_device == "cuda":
+        amp_dtype = (
+            torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        )
+        autocast_context = torch.autocast(device_type="cuda", dtype=amp_dtype)
+    else:
+        autocast_context = nullcontext()
+
+    with torch.inference_mode(), autocast_context:
         state = processor.set_image(img)
         out = processor.set_text_prompt(prompt=PROMPT, state=state)
 

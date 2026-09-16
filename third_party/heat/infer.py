@@ -16,6 +16,7 @@ from models.edge_models import HeatEdge
 from models.corner_to_edge import get_infer_edge_pairs
 from utils.geometry_utils import corner_eval
 from metrics.get_metric import compute_metrics, get_recall_and_precision
+from prediction_export import build_prediction_export
 
 
 def visualize_cond_generation(
@@ -358,7 +359,7 @@ def main(args):
             gt_corners = np.array(list(annot.keys())).round()
 
         with torch.no_grad():
-            pred_corners, pred_confs, pos_edges, edge_confs, _ = get_results(
+            pred_corners, pred_confs, pos_edges, edge_confs, corner_heatmap = get_results(
                 image,
                 backbone,
                 corner_model,
@@ -371,6 +372,12 @@ def main(args):
                 edge_thresh=args.edge_thresh,
                 image_size=args.image_size
             )
+
+        # Retain the detector output BEFORE visualization and isolated-corner
+        # pruning. These extra candidates do not change edge inference.
+        candidate_corners = pred_corners.copy()
+        candidate_confs = pred_confs.copy()
+        candidate_edges = pos_edges.copy()
 
         viz_image = data['raw_img'][0].cpu().numpy().transpose(1, 2, 0)
         viz_image = (viz_image * 255).astype(np.uint8)
@@ -408,11 +415,19 @@ def main(args):
 
         pred_corners, pred_confs, pos_edges = postprocess_preds(pred_corners, pred_confs, pos_edges)
 
-        save_results = {
-            'corners': pred_corners,
-            'edges': pos_edges,
-            'image_path': img_path,
-        }
+        save_results = build_prediction_export(
+            corners=pred_corners,
+            edges=pos_edges,
+            image_path=img_path,
+            candidate_corners=candidate_corners,
+            candidate_confs=candidate_confs,
+            candidate_edges=candidate_edges,
+            edge_confs=edge_confs,
+            corner_heatmap=corner_heatmap,
+            corner_thresh=args.corner_thresh,
+            edge_thresh=args.edge_thresh,
+            infer_times=args.infer_times,
+        )
         save_path = os.path.join(args.save_base, f'{img_basename}_results.npy')
         np.save(save_path, save_results)
 

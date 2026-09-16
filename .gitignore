@@ -59,12 +59,6 @@ input/*
 third_party/heat/checkpoints/*
 !third_party/heat/checkpoints/.gitkeep
 
-# Keep checkpoint folder structure, but ignore checkpoint files
-!third_party/heat/checkpoints/
-third_party/heat/checkpoints/*
-!third_party/heat/checkpoints/.gitkeep
-
-# Keep checkpoint folder structure, but ignore checkpoint files
-!third_party/heat/checkpoints/
-third_party/heat/checkpoints/*
-!third_party/heat/checkpoints/.gitkeep
+# SAM3 is cloned at a pinned revision by scripts/setup_sam3.py. Its model
+# checkpoint is about 3.45 GB, so neither source nor weights belong in Git.
+third_party/sam3/

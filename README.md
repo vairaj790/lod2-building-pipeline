@@ -29,6 +29,8 @@ Current implemented stages:
       environment_interactive_lod2.yml  Environment for interactive LoD2 reconstruction
 
     scripts/
+      setup_sam3.py                      Install pinned Torch/SAM3 and checkpoint
+      verify_sam3.py                     Verify imports, model load, and a real raster tile
       run_preprocessing.py              Run satellite preprocessing using SAM3 and LiDAR cropping
       prepare_heat_input.py             Prepare HEAT-compatible input folder
       build_heat_ops.py                 Build HEAT CUDA extension
@@ -45,29 +47,92 @@ Current implemented stages:
 
     third_party/
       heat/                             Modified HEAT code used by the pipeline
+      sam3/                             Local pinned SAM3 checkout (created during setup)
 
-## Setup
+## Requirements
+
+- Conda
+- An NVIDIA GPU and a driver compatible with CUDA 12.8
+- Docker with NVIDIA GPU support, or Singularity/Apptainer with `--nv`
+- A Hugging Face account with access to the gated [facebook/sam3 model](https://huggingface.co/facebook/sam3)
+
+Run all commands below from the repository root.
+
+## Install the pipeline environment
 
 Create the main pipeline environment:
 
     conda env create -f environments/environment_pipeline.yml
     conda activate lod2_pipeline
 
-Place the satellite image (.tif/.tiff) and the lidar (.laz) inside:
+For an environment that already exists, update it first:
+
+    conda env update --name lod2_pipeline --file environments/environment_pipeline.yml --prune
+    conda activate lod2_pipeline
+
+### Install Torch and SAM3
+
+SAM3 is installed inside this repository at `third_party/sam3`; The source folder and its approximately 3.45 GB checkpoint are intentionally ignored by Git. The tracked setup script recreates them at exact, tested revisions.
+
+First request access to the gated model page linked above, then authenticate in the activated environment:
+
+    hf auth login
+
+Run the installer:
+
+    python scripts/setup_sam3.py
+
+The installer performs all of the following:
+
+- installs PyTorch 2.10.0 and torchvision 0.25.0 from the CUDA 12.8 wheel index;
+- installs a compatible Pillow wheel on Windows to avoid a native-DLL collision with torchvision;
+- clones Meta's SAM3 source at commit `660a5e9e1b8b4c02c0ad97229b88a09a6e4ff5b7` into `third_party/sam3`;
+- installs the additional runtime dependencies needed by this SAM3 checkout;
+- downloads the pinned `facebook/sam3` checkpoint to `third_party/sam3/checkpoints/sam3.pt` and verifies its SHA-256;
+- imports SAM3, checks CUDA, and constructs the model from the local checkpoint.
+
+The operation is safe to rerun. If the checkpoint is already in the Hugging Face cache on the same drive, the installer hard-links it instead of storing another 3.45 GB copy.
+
+After adding the satellite input, test one real 1024 x 1024 raster tile without running the complete preprocessing stage:
+
+    python scripts/verify_sam3.py --tile-test
+
+Success must include `CUDA available: True`, a SAM3 source path under this repository, and `SAM3 model verification passed.`
+
+Torch and SAM3 run in the host Conda environment. HEAT runs in Docker or Singularity and has a separate containerized Torch/CUDA environment.
+
+## Local configuration
+
+Do not put machine-specific paths in the tracked `configs/config.py`. Create a private local copy:
+
+Windows PowerShell:
+
+    Copy-Item configs/config.py configs/config_local.py
+
+Linux:
+
+    cp configs/config.py configs/config_local.py
+
+The loader checks for the exact path `configs/config_local.py`. When that file exists, it uses it instead of `configs/config.py` and prints `Using local config: ...` at startup. The local file is ignored by Git.
+
+For Docker, set:
+
+    CONTAINER_BACKEND = "docker"
+
+For Singularity/Apptainer, set:
+
+    CONTAINER_BACKEND = "singularity"
+    SINGULARITY_IMAGE = Path("/absolute/path/to/heat_with_tensorboard.sif")
+
+Keep the local SAM3 checkpoint setting as:
+
+    SAM3_CHECKPOINT_PATH = PROJECT_ROOT / "third_party" / "sam3" / "checkpoints" / "sam3.pt"
+
+## Add input data
+
+Place exactly one satellite image (`.tif` or `.tiff`) and one LiDAR point cloud (`.laz`) in:
 
     input/
-
-Edit the config file if needed:
-
-    configs/config.py
-
-Important config values include:
-
-    CONTAINER_BACKEND
-    SINGULARITY_IMAGE
-    DOCKER_IMAGE
-    CHECKPOINTS_DIR
-    CHECKPOINT_RELATIVE_PATH
 
 ## HEAT runtime
 
@@ -81,26 +146,51 @@ or:
 
 The Docker image used by default is:
 
-    vaibhavrajan79/heat_deformable-detr-image:with_tensorboard
+    vaibhavrajan79/heat_deformable-detr-image:train_and_test
 
-## HEAT checkpoint
+## Download the HEAT checkpoint
 
-    cd third_party/heat/checkpoints
+Linux:
+
+    pushd third_party/heat/checkpoints
     wget -O heat_checkpoint_finetuned_512.zip "https://cloud.uni-jena.de/public.php/dav/files/eftr8LboGGoSSEQ/?accept=zip"
     unzip heat_checkpoint_finetuned_512.zip
-    rm -f heat_checkpoint_finetuned_512.zip 
+    rm -f heat_checkpoint_finetuned_512.zip
+    popd
+
+Windows PowerShell:
+
+    Push-Location third_party/heat/checkpoints
+    Invoke-WebRequest -Uri "https://cloud.uni-jena.de/public.php/dav/files/eftr8LboGGoSSEQ/?accept=zip" -OutFile heat_checkpoint_finetuned_512.zip
+    Expand-Archive -LiteralPath .\heat_checkpoint_finetuned_512.zip -DestinationPath .
+    Remove-Item -LiteralPath .\heat_checkpoint_finetuned_512.zip
+    Pop-Location
+
+Confirm that this file exists:
+
+    third_party/heat/checkpoints/heat_checkpoint_finetuned_512/checkpoint_best.pth
+
+Its expected SHA-256 is `f3fe3dade3d490ecd1d2e0ed878f78a17b87edd8383b12934c917b181d992b05`; `run_heat.py` checks it before starting the container.
 
 ## Build HEAT CUDA ops
 
-The compiled file `MultiScaleDeformableAttention*.so` is not committed because it is machine-specific.
-
-Build it with:
+The compiled file `MultiScaleDeformableAttention*.so` is not committed because it is machine- and container-specific. Build it once for each machine/runtime:
 
     python scripts/build_heat_ops.py
 
+The script builds the extension inside the configured Docker or Singularity environment and verifies that it can be imported there.
+
 ## Run main pipeline
 
-Run preprocessing. This creates HEAT per-building crops, `geo_metadata.json`, and per-building LiDAR crops:
+After completing the setup above, run preprocessing, HEAT inference, and output georeferencing with one command:
+
+    python scripts/run_pipeline.py
+
+Preprocessing is enabled by default for a fresh run. To reuse an existing `work/heat_input` directory:
+
+    python scripts/run_pipeline.py --skip-preprocessing
+
+The same stages can also be run individually. Preprocessing creates HEAT per-building crops, `geo_metadata.json`, and per-building LiDAR crops:
 
     python scripts/run_preprocessing.py
 
@@ -115,10 +205,6 @@ Run HEAT inference:
 Reassign georeferencing to HEAT outputs:
 
     python scripts/run_postprocessing.py
-
-Or run the combined workflow:
-
-    python scripts/run_pipeline.py  # preprocessing + HEAT + postprocessing
 
 ## Interactive LoD2 reconstruction
 
