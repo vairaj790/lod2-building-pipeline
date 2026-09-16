@@ -51,6 +51,9 @@ slurm/*_local.slurm
 # Local working data
 work/
 
+# Internal roof-repair experiments, tests and runs
+/roof improvement/
+
 # Local input data
 input/*
 !input/.gitkeep
