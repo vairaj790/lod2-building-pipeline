@@ -50,6 +50,7 @@ slurm/*_local.slurm
 
 # Local working data
 work/
+/roofer.log.json
 
 # Internal roof-repair experiments, tests and runs
 /roof improvement/

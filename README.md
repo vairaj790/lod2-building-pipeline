@@ -72,7 +72,7 @@ For an environment that already exists, update it first:
 
 ### Install Torch and SAM3
 
-SAM3 is installed inside this repository at `third_party/sam3`; The source folder and its approximately 3.45 GB checkpoint are intentionally ignored by Git. The tracked setup script recreates them at exact, tested revisions.
+SAM3 is installed inside this repository at `third_party/sam3`;
 
 First request access to the gated model page linked above, then authenticate in the activated environment:
 
@@ -113,7 +113,7 @@ Linux:
 
     cp configs/config.py configs/config_local.py
 
-The loader checks for the exact path `configs/config_local.py`. When that file exists, it uses it instead of `configs/config.py` and prints `Using local config: ...` at startup. The local file is ignored by Git.
+The loader checks for the exact path `configs/config_local.py`. When that file exists, it uses it instead of `configs/config.py` and prints `Using local config: ...` at startup. 
 
 For Docker, set:
 
